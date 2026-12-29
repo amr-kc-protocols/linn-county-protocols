@@ -1,26 +1,28 @@
 /*
- * Crew login screen. Load it first in <head> on every page:
+ * Crew security question. Load it first in <head> on every page:
  *   <script src="auth-gate.js"></script>
  *
- * It asks for the same username and password crews use on the Toughbooks.
- * The repository is public, so the password is never written here: only a
- * slow one-way hash (PBKDF2-SHA256) of "username\npassword" is stored.
+ * It asks for the last name of the Kansas City and Linn County Medical
+ * Director. Capitals, a title ("Dr.", "MD") and a first name don't matter.
+ * Only a one-way hash (PBKDF2-SHA256) of the answer is stored here.
  *
- * This keeps casual visitors out. It is not real security: the files are
- * still public on GitHub and can be opened directly by anyone who looks.
+ * This keeps casual visitors out. It is not real security: the answer is
+ * public, and so are the files, which anyone can open directly on GitHub.
  *
  * Once a device unlocks, it stays unlocked (localStorage). Both sites share
  * the amr-kc-protocols.github.io origin, so unlocking one unlocks the other.
+ * Devices that unlocked with the earlier username and password stay unlocked.
  *
- * To change the credentials, compute a new hash and replace HASH below:
- *   node -e 'console.log(require("crypto").pbkdf2Sync("user\npass",
- *     "amr-kc-protocols/crew-gate/v1",310000,32,"sha256").toString("hex"))'
- * Copy the same file to linn-county-protocols. Changing HASH signs every
- * device out.
+ * To change the answer, compute a new hash (lowercase, letters only) and
+ * replace HASH below:
+ *   node -e 'console.log(require("crypto").pbkdf2Sync("lastname",
+ *     "amr-kc-protocols/crew-gate/v2",310000,32,"sha256").toString("hex"))'
+ * Copy the same file to linn-county-protocols. To make every device answer
+ * again, also change KEY (for example, amr_crew_unlock_2).
  */
 (function () {
-  var HASH = '28860d2e7ffddf076d87ef59b525b3e05988f46ca90d7a79b1d3934646fafaa2';
-  var SALT = 'amr-kc-protocols/crew-gate/v1';
+  var HASH = '73d7d677a0ed9bb5b1f7632429b8ccae9967cbd7f3b4f51ea93ba647a5d5406e';
+  var SALT = 'amr-kc-protocols/crew-gate/v2';
   var ITER = 310000;
   var KEY = 'amr_crew_unlock';
 
@@ -29,8 +31,8 @@
   if (!h || h === 'localhost' || h === '127.0.0.1') return;
 
   function stored() {
-    try { if (localStorage.getItem(KEY) === HASH) return true; } catch (e) {}
-    try { if (sessionStorage.getItem(KEY) === HASH) return true; } catch (e) {}
+    try { if (localStorage.getItem(KEY)) return true; } catch (e) {}
+    try { if (sessionStorage.getItem(KEY)) return true; } catch (e) {}
     return false;
   }
   if (stored()) return;
@@ -41,22 +43,19 @@
   var css =
     'html.amr-locked body{visibility:hidden!important;overflow:hidden!important}' +
     '#amr-gate{--g-bg:#f4f5f7;--g-card:#fff;--g-ink:#14181f;--g-mute:#5b6472;--g-line:#d5d9e0;' +
-    '--g-accent:#b3122e;--g-hint-bg:#fff6dc;--g-hint-ink:#5c4400;--g-hint-line:#f0d58a;--g-err:#b3122e;' +
+    '--g-accent:#b3122e;--g-err:#b3122e;' +
     'position:fixed;inset:0;z-index:2147483647;visibility:visible;background:var(--g-bg);color:var(--g-ink);' +
     'display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;' +
     'font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}' +
     '@media (prefers-color-scheme:dark){#amr-gate{--g-bg:#0f1217;--g-card:#181c23;--g-ink:#eef1f5;' +
-    '--g-mute:#a3acb9;--g-line:#2f3642;--g-accent:#ff5a6e;--g-hint-bg:#2b2410;--g-hint-ink:#f5dc9a;' +
-    '--g-hint-line:#5a4a1c;--g-err:#ff7a8a}}' +
+    '--g-mute:#a3acb9;--g-line:#2f3642;--g-accent:#ff5a6e;' +
+    '--g-err:#ff7a8a}}' +
     '#amr-gate *{box-sizing:border-box}' +
     '#amr-gate .g-card{width:100%;max-width:380px;background:var(--g-card);border:1px solid var(--g-line);' +
     'border-radius:14px;padding:24px 20px;box-shadow:0 6px 24px rgba(0,0,0,.08)}' +
     '#amr-gate h1{margin:0 0 4px;font-size:20px;line-height:1.25}' +
     '#amr-gate .g-sub{margin:0 0 16px;color:var(--g-mute);font-size:14px}' +
-    '#amr-gate .g-hint{display:flex;gap:8px;align-items:flex-start;margin:0 0 18px;padding:10px 12px;' +
-    'background:var(--g-hint-bg);color:var(--g-hint-ink);border:1px solid var(--g-hint-line);' +
-    'border-radius:10px;font-size:14px}' +
-    '#amr-gate label{display:block;margin:0 0 4px;font-size:14px;font-weight:600}' +
+    '#amr-gate label{display:block;margin:0 0 10px;font-size:16px;font-weight:600}' +
     '#amr-gate input{display:block;width:100%;margin:0 0 14px;padding:12px;font:inherit;font-size:16px;' +
     'color:var(--g-ink);background:var(--g-card);border:1px solid var(--g-line);border-radius:8px}' +
     '#amr-gate input:focus{outline:2px solid var(--g-accent);outline-offset:1px}' +
@@ -75,9 +74,17 @@
     return s;
   }
 
-  function derive(user, pass) {
+  // "Dr. First Last, MD" and "LAST " both come down to the last name
+  function lastName(text) {
+    var words = text.toLowerCase().replace(/[.'\u2019]/g, '').split(/[^a-z]+/).filter(function (w) {
+      return w && !/^(dr|doctor|md|do)$/.test(w);
+    });
+    return words.length ? words[words.length - 1] : '';
+  }
+
+  function derive(answer) {
     var enc = new TextEncoder();
-    return crypto.subtle.importKey('raw', enc.encode(user + '\n' + pass), 'PBKDF2', false, ['deriveBits'])
+    return crypto.subtle.importKey('raw', enc.encode(answer), 'PBKDF2', false, ['deriveBits'])
       .then(function (k) {
         return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(SALT), iterations: ITER }, k, 256);
       })
@@ -98,60 +105,54 @@
     gate.setAttribute('aria-labelledby', 'amr-gate-title');
     gate.innerHTML =
       '<form class="g-card" novalidate>' +
-        '<h1 id="amr-gate-title">AMR crew login</h1>' +
+        '<h1 id="amr-gate-title">Security question</h1>' +
         '<p class="g-sub">For AMR employees only.</p>' +
-        '<p class="g-hint" id="amr-gate-hint"><span aria-hidden="true">&#128161;</span>' +
-          '<span><strong>Hint:</strong> use the same username and password you use to log in to the Toughbooks.</span></p>' +
-        '<label for="amr-gate-user">Username</label>' +
-        '<input id="amr-gate-user" name="username" autocomplete="username" autocapitalize="none" ' +
-          'autocorrect="off" spellcheck="false" aria-describedby="amr-gate-hint" required>' +
-        '<label for="amr-gate-pass">Password</label>' +
-        '<input id="amr-gate-pass" name="password" type="password" autocomplete="current-password" required>' +
-        '<button type="submit">Log in</button>' +
-        '<p class="g-err" role="alert" aria-live="assertive"></p>' +
+        '<label for="amr-gate-answer">What is the last name of the Kansas City and Linn County Medical Director?</label>' +
+        '<input id="amr-gate-answer" name="answer" type="text" autocomplete="off" autocapitalize="words" ' +
+          'autocorrect="off" spellcheck="false" aria-describedby="amr-gate-err" required>' +
+        '<button type="submit">Continue</button>' +
+        '<p class="g-err" id="amr-gate-err" role="alert" aria-live="assertive"></p>' +
       '</form>';
     document.body.appendChild(gate);
 
     var form = gate.querySelector('form');
-    var user = gate.querySelector('#amr-gate-user');
-    var pass = gate.querySelector('#amr-gate-pass');
+    var input = gate.querySelector('#amr-gate-answer');
     var btn = gate.querySelector('button');
     var err = gate.querySelector('.g-err');
 
     if (!(window.crypto && crypto.subtle && window.TextEncoder)) {
-      err.textContent = 'This browser cannot check the login. Update it, or open the site in Safari or Chrome.';
+      err.textContent = 'This browser cannot check the answer. Update it, or open the site in Safari or Chrome.';
       btn.disabled = true;
       return;
     }
 
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
-      var u = user.value.trim().toLowerCase();
-      var p = pass.value;
-      if (!u || !p) { err.textContent = 'Enter your username and password.'; return; }
+      var answer = lastName(input.value);
+      if (!answer) { err.textContent = 'Enter the last name.'; input.focus(); return; }
       btn.disabled = true;
       btn.textContent = 'Checking…';
       err.textContent = '';
-      derive(u, p).then(function (got) {
+      derive(answer).then(function (got) {
         if (got === HASH) {
           remember();
           gate.remove();
           style.remove();
           root.classList.remove('amr-locked');
         } else {
-          err.textContent = 'That username or password is not right. It is the same one you use on the Toughbooks.';
-          pass.value = '';
-          pass.focus();
+          err.textContent = 'That is not right. Check the spelling and try again.';
+          input.focus();
+          input.select();
         }
       }, function () {
-        err.textContent = 'Could not check the login. Try again.';
+        err.textContent = 'Could not check the answer. Try again.';
       }).then(function () {
         btn.disabled = false;
-        btn.textContent = 'Log in';
+        btn.textContent = 'Continue';
       });
     });
 
-    user.focus();
+    input.focus();
   }
 
   if (document.body) build();
