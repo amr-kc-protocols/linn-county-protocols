@@ -256,9 +256,9 @@ The app uses a service worker (`sw.js`) to cache all files on first load — pro
 - Optimized for iOS Safari on iPhone (primary use case)
 - All special characters in JavaScript are encoded as HTML entities to ensure safe copy-paste across editors
 
-## Crew login
-Every page loads `auth-gate.js` first, which shows a login screen asking for the same username and password crews use on the Toughbooks, with a hint saying so. A device stays logged in after the first success, and both the KC and Linn sites share the login (same `amr-kc-protocols.github.io` origin).
+## Crew security question
+Every page loads `auth-gate.js` first, which asks one question: the last name of the Kansas City and Linn County Medical Director. Capitals, a title and a first name don't matter. A device stays unlocked after the first right answer, and both the KC and Linn sites share the unlock (same `amr-kc-protocols.github.io` origin). Devices unlocked with the earlier username and password stay unlocked.
 
-- The repo is public, so the password is **not** stored anywhere in it: only a slow one-way hash (PBKDF2-SHA256). To change the credentials, follow the comment at the top of `auth-gate.js` and copy the file to both repos.
-- This keeps casual visitors out; it is not real security. The files (including the PDF) are still public on GitHub and can be opened by direct link.
+- `auth-gate.js` holds only a one-way hash (PBKDF2-SHA256) of the answer. If the medical director changes, follow the comment at the top of the file and copy it to both repos.
+- This keeps casual visitors out; it is not real security. The answer is public (it is in this README), and the files (including the PDF) are still public on GitHub and can be opened by direct link.
 - Local test servers (`localhost`, `127.0.0.1`) skip the screen so tests run unchanged.
