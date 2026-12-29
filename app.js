@@ -300,6 +300,10 @@ function buildSearchIndex(){
     meta:'Procedure &amp; dose calculator',
     keys:'mai rsi intubation paralytic induction ketamine vecuronium rocuronium airway',
     text:'medication assisted intubation rapid sequence induction paralytic'});
+  idx.push({kind:'page',id:'timer',title:'Code Timer',
+    meta:'Adult cardiac arrest',
+    keys:'code timer cardiac arrest acls cpr megacode stopwatch',
+    text:'adult cardiac arrest timer cpr cycles epinephrine shocks rhythm check'});
   SEARCH_INDEX=idx;
   return idx;
 }
@@ -389,7 +393,7 @@ function renderSearch(q,animate){
       }else if(kind==='scope'){
         html+='<div class="scope-row"><div class="scope-skill">'+e.title+'</div>'+scopeCellsHtml(e.ref)+'</div>';
       }else if(kind==='page'){
-        html+='<div class="protocol-card '+cardCls(animate,i)+' role="button" tabindex="0" aria-label="'+esc(e.title)+'" data-goto="mai"><div class="card-row"><div class="card-title">'+e.title+'</div><span class="chevron" aria-hidden="true">›</span></div></div>';
+        html+='<div class="protocol-card '+cardCls(animate,i)+' role="button" tabindex="0" aria-label="'+esc(e.title)+'" data-goto="'+e.id+'"><div class="card-row"><div class="card-title">'+e.title+'</div><span class="chevron" aria-hidden="true">›</span></div></div>';
       }else{
         html+='<div class="protocol-card '+cardCls(animate,i)+' role="button" tabindex="0" aria-label="'+esc(e.title)+'" data-type="'+kind+'" data-id="'+e.id+'"><div class="card-row"><div class="card-title">'+e.title+'</div>'+
           '<span class="chevron" aria-hidden="true">›</span></div></div>';
@@ -501,10 +505,23 @@ function renewalCard(now){
     '<span class="rnw-arr" aria-hidden="true">&rsaquo;</span></a>';
 }
 
+// Code Timer: first on Home. Says so when a code is still running.
+function codeTimerCard(){
+  var run=null;
+  try{var s=JSON.parse(localStorage.getItem('linn_code_v1')||'null');run=s&&s.run;}catch(e){}
+  return '<a class="code-card'+(run?' on':'')+'" href="code-timer.html">'+
+    '<span class="dmo-ic"><svg viewBox="0 0 24 24"><use href="#i-timer"></use></svg></span>'+
+    '<span class="dmo-txt"><span class="dmo-num">'+(run?'Code running':'Code Timer')+'</span>'+
+    '<span class="dmo-sub">'+(run?'Tap to go back to it':'Adult cardiac arrest: CPR cycles, epinephrine, shocks')+'</span></span>'+
+    '<span class="home-pt-arr" aria-hidden="true">&rsaquo;</span></a>';
+}
+
 function renderHome(){
   var h='<div class="home">';
   h+='<div class="home-hero"><div class="home-hero-title">Linn County EMS</div>'+
      '<div class="home-hero-sub">2026 Standing Orders<br>Dr. Ameet Deshmukh, MD</div></div>';
+
+  h+=codeTimerCard();
 
   // Medical control — front and center. Opens the algorithm rather than
   // dialing: the base hospital is the first call, the 1-833 line the backup.
@@ -751,6 +768,7 @@ document.getElementById('content').addEventListener('click',function(e){
   var tile=e.target.closest('[data-goto]');
   if(tile){
     var dest=tile.dataset.goto;
+    if(dest==='timer'){location.href='code-timer.html';return;}
     if(dest==='patient'){
       ptPanelOpen=true;
       renderPatientBar();
@@ -792,6 +810,8 @@ function wireDisclaimer(){
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
   });
 }
+// Back from the Code Timer: the page may come from memory, so redraw its card
+window.addEventListener('pageshow',function(e){if(e.persisted&&currentTab==='home'&&!searchQuery)render();});
 renderPatientBar();
 wireTabKeys();
 render(true);

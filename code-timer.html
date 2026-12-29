@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<!--
+  Code Timer · Linn County EMS
+  Adult cardiac arrest timer: 2-minute CPR cycles, epinephrine, shocks, the
+  antiarrhythmic, one Next line, and a time-stamped record for the chart.
+
+  The rules live in code-timer.js (pure functions, tested): edit those, not
+  this page. The reference sheets are the protocol text in data.js.
+
+  Stored on the device (localStorage "linn_code_v1"): sound settings, a code in
+  progress and the last record. Times and taps only, nothing about the patient.
+  Nothing is sent anywhere.
+-->
+<html lang="en">
+<head>
+<script src="auth-gate.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1B3A5C">
+<title>Code Timer · Linn County EMS</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<style>
+[hidden]{display:none!important}
+body{font-size:16px;touch-action:manipulation}
+button,input{font-family:var(--f-body)}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+h1:focus{outline:none}
+.ct-bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;background:var(--navy-2);border-bottom:3px solid var(--crimson);padding:4px 12px;padding-top:calc(4px + env(safe-area-inset-top,0px))}
+.ct-back{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:var(--white);text-decoration:none;font-weight:600}
+.ct-bar b{flex:1;text-align:right;font-family:var(--f-display);font-size:17px;color:var(--white)}
+main{max-width:1080px;margin:0 auto;padding:12px 12px calc(28px + env(safe-area-inset-bottom,0px))}
+.ct-h{font-family:var(--f-display);font-size:24px;color:var(--white);margin-bottom:4px}
+.ct-p{font-size:15px;line-height:1.5;margin-bottom:12px}
+.ct-card{background:var(--navy-2);border:1px solid var(--navy-line);border-radius:10px;padding:12px 14px;margin-top:12px}
+.ct-lab{font-family:var(--f-mono);font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#B4C7DA;margin:0 0 6px}
+.ct-warn{background:var(--warn-dk);border-left:4px solid var(--warn);color:var(--warn-lt);border-radius:6px;padding:10px 12px;font-size:15px;line-height:1.45;margin-bottom:12px}
+.ct-btn{min-height:48px;padding:10px 16px;border-radius:9px;border:1px solid var(--steel);background:var(--navy-2);color:var(--white);font-size:16px;font-weight:600;cursor:pointer}
+.ct-btn[disabled]{opacity:.5;cursor:default}
+.ct-start{display:block;width:100%;min-height:92px;font-size:28px;font-weight:700;background:var(--crimson-br);border:2px solid #fff}
+.ct-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ct-row .ct-btn{flex:1 1 140px}
+.ct-list{padding-left:18px;font-size:15px;line-height:1.5}.ct-list li{margin-top:6px}
+.ct-small{font-size:13.5px;line-height:1.45;color:#B4C7DA;margin-top:8px}
+
+/* running */
+.ct-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.ct-clock{flex:1}
+.ct-clock span{display:block;font-family:var(--f-mono);font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#B4C7DA}
+.ct-clock b{font-family:var(--f-mono);font-size:38px;line-height:1.05;color:var(--white);font-variant-numeric:tabular-nums}
+.ct-grid{display:grid;gap:10px;align-items:start}.ct-grid>*{min-width:0}
+@media(min-width:860px){.ct-grid{grid-template-columns:1fr 1fr}.ct-lead{grid-column:1;grid-row:1}.ct-rec{grid-column:2;grid-row:1/span 2}.ct-more{grid-column:1;grid-row:2}}
+.ct-next{border-radius:11px;border:2px solid var(--sky);background:#16334F;padding:9px 13px 11px;min-height:86px}
+.ct-next p{font-size:20px;font-weight:700;line-height:1.25;color:var(--white)}
+.ct-next.now{background:#8F1D30;border-color:#fff}.ct-next.now .ct-lab{color:#fff}
+.ct-next.soon{background:#4A3508;border-color:var(--warn-lt)}.ct-next.soon .ct-lab{color:var(--warn-lt)}
+.ct-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.ct-tile{position:relative;overflow:hidden;background:var(--navy-2);border:2px solid var(--navy-line);border-radius:10px;padding:7px 4px 10px;text-align:center}
+.ct-tile .k{display:block;font-size:12.5px;font-weight:600;color:#C3D3E3}
+.ct-tile b{display:flex;align-items:center;justify-content:center;min-height:34px;font-family:var(--f-mono);font-size:26px;line-height:1.05;color:var(--white);font-variant-numeric:tabular-nums}
+.ct-tile b.w{font-family:var(--f-body);font-size:16.5px}
+.ct-tile small{display:block;font-size:12.5px;line-height:1.25;color:#C3D3E3}
+.ct-tile.now{background:#8F1D30;border-color:#fff}.ct-tile.now .k,.ct-tile.now small{color:#fff}
+.ct-tile.soon{background:#4A3508;border-color:var(--warn-lt)}
+.ct-tile.ok{background:var(--go-dk);border-color:var(--go-lt)}
+.ct-tile i{position:absolute;left:0;bottom:0;height:5px;background:var(--sky)}
+.ct-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ct-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.ct-tap{min-height:60px;padding:6px 4px;border-radius:10px;border:2px solid var(--steel);background:var(--navy-2);color:var(--white);font-size:15.5px;font-weight:700;line-height:1.15;cursor:pointer}
+.ct-tap small{display:block;font-size:12.5px;font-weight:500;color:#C3D3E3;margin-top:2px}
+.ct-tap:active{background:var(--navy-3)}
+.ct-tap.full{grid-column:1/-1;min-height:48px}
+.ct-tap.vf{border-color:var(--crimson-lt)}.ct-tap.pea{border-color:var(--sky)}.ct-tap.rosc{border-color:var(--go-lt);background:var(--go-dk)}
+.ct-tap.due{background:var(--warn-lt);border-color:#fff;color:#1D1503}.ct-tap.due small{color:#1D1503}
+@media(max-width:359px){.ct-tap{font-size:14px}.ct-tap small{font-size:12px}}
+.ct-undo{width:100%;margin-top:8px;font-size:15px}
+.ct-et{display:flex;gap:8px;margin-top:8px;align-items:center}
+.ct-et label{flex:1;font-weight:600}
+.ct-et input{width:92px;min-height:48px;margin-left:8px;border-radius:8px;border:1px solid var(--steel);background:var(--navy);color:var(--white);font-family:var(--f-mono);font-size:18px;padding:6px 10px}
+.ct-err{color:var(--warn-lt);font-size:14px;margin-top:6px}
+.ct-also{list-style:none}
+.ct-also li{border-left:4px solid var(--sky);background:var(--navy-2);border-radius:0 7px 7px 0;padding:8px 10px;margin-bottom:6px;font-size:15px;line-height:1.35}
+.ct-also li.now{border-color:var(--crimson-lt)}.ct-also li.soon{border-color:var(--warn-lt)}
+.ct-chips{display:flex;gap:8px;margin-top:8px}
+.ct-chips button{flex:1;min-height:44px;border-radius:22px;border:1px solid var(--steel);background:none;color:var(--ice);font-size:14.5px;font-weight:600;cursor:pointer}
+.ct-chips button[aria-pressed=true]{background:var(--ice);color:var(--navy)}
+.ct-ht{display:flex;gap:11px;padding:9px 0;border-top:1px solid var(--navy-line);cursor:pointer;min-height:48px}
+.ct-ht input{width:24px;height:24px;flex-shrink:0;accent-color:var(--crimson-br)}
+.ct-ht b{display:block;font-size:15.5px;color:var(--white)}.ct-ht span span{font-size:14px;line-height:1.4}
+summary{min-height:44px;display:flex;align-items:center;font-weight:700;color:var(--white);cursor:pointer}
+.ct-log{list-style:none}
+.ct-log li{display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--navy-line);font-size:15px;line-height:1.35}
+.ct-log li:first-child{border-top:0}
+.ct-log time{flex-shrink:0;min-width:46px;font-family:var(--f-mono);font-size:13.5px;color:#C3D3E3}
+.ct-end{border-color:#fff}
+.ct-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin-top:10px}
+.ct-stats div{background:var(--navy);border-radius:8px;padding:8px;text-align:center;font-size:13px}
+.ct-stats b{display:block;font-family:var(--f-mono);font-size:19px;color:var(--white)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:#C3D3E3;padding:4px 8px 6px 0}td{padding:7px 8px 7px 0;border-top:1px solid var(--navy-line);vertical-align:top}
+td:nth-child(-n+2){font-family:var(--f-mono);font-size:13.5px;white-space:nowrap}
+dialog{border:0;border-radius:12px;padding:0;margin:auto;width:min(640px,calc(100vw - 20px));max-height:calc(100dvh - 24px);background:var(--paper);color:var(--navy)}
+dialog::backdrop{background:rgba(5,14,24,.75)}
+.ct-dh{position:sticky;top:0;display:flex;align-items:center;gap:10px;background:var(--navy-2);color:var(--white);padding:8px 8px 8px 14px;z-index:1}
+.ct-dh h2{flex:1;font-family:var(--f-display);font-size:18px}
+#dEnd{background:var(--navy-2);color:var(--ice);border:1px solid var(--steel);padding:16px}
+#dEnd h2{color:var(--white);font-size:20px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<header class="ct-bar"><a class="ct-back" href="index.html">&#8592; Field Guide</a><b>Code Timer</b></header>
+<main>
+<section id="vSetup" aria-labelledby="hSetup">
+  <h1 class="ct-h" id="hSetup" tabindex="-1">Adult cardiac arrest</h1>
+  <p class="ct-p">Tap start when compressions start. The timer follows the ACLS adult algorithm.</p>
+  <div class="ct-warn" id="pedsWarn" hidden><b>The patient weight is set to Pediatric.</b> This timer is for adults only. Use the pediatric arrest doses in the field guide.</div>
+  <button type="button" class="ct-btn ct-start" id="start">Start code</button>
+  <div class="ct-row"><button type="button" class="ct-btn" id="seeLast" hidden>Last code record</button></div>
+  <div class="ct-card">
+    <h2 class="ct-lab">Sound</h2>
+    <div class="ct-chips" role="group" aria-label="Sound">
+      <button type="button" data-opt="voice">Voice</button><button type="button" data-opt="chime">Chime</button><button type="button" data-opt="beat">Beat 110</button>
+    </div>
+    <p class="ct-small">Voice reads out rhythm checks and drugs as they come due. On an iPhone, turn silent mode off to hear the chime and beat.</p>
+  </div>
+  <div class="ct-card">
+    <h2 class="ct-lab">How it works</h2>
+    <ul class="ct-list">
+      <li>Tap each thing as the crew does it: the rhythm, each shock, each drug. The clocks run from your taps.</li>
+      <li>The box at the top says what comes next. A button turns yellow when it&rsquo;s due.</li>
+      <li>Wrong tap? Undo removes it.</li>
+      <li>End gives you a record with clock times for your chart.</li>
+    </ul>
+    <p class="ct-small">Adults only. This is a timing aid: the monitor, the crew&rsquo;s judgment and the printed 2026 protocols govern. Epinephrine is prompted after shock 2, as in ACLS. The Linn protocol says to give it as soon as there&rsquo;s IV/IO access, so you can log it at any time.</p>
+  </div>
+</section>
+
+<section id="vRun" hidden aria-labelledby="hRun">
+  <h1 class="sr-only" id="hRun" tabindex="-1">Code running</h1>
+  <div class="ct-top"><div class="ct-clock"><span>Code time</span><b id="clock">0:00</b></div>
+    <button type="button" class="ct-btn ct-end" id="end">End</button></div>
+  <div class="ct-grid">
+    <section class="ct-lead" aria-label="Next step and clocks">
+      <div class="ct-next" id="next"><div class="ct-lab">Next</div><p id="nextT"></p></div>
+      <div class="ct-tiles">
+        <div class="ct-tile" id="tC"><span class="k"></span><b></b><small></small><i id="bar"></i></div>
+        <div class="ct-tile" id="tE"><span class="k">Epinephrine</span><b></b><small></small></div>
+        <div class="ct-tile" id="tS"><span class="k">Shocks</span><b></b><small></small></div>
+      </div>
+    </section>
+    <section class="ct-rec" aria-label="Log what was done">
+      <div class="ct-2" id="rhythms">
+        <button type="button" class="ct-tap vf" data-ev="rhythm" data-val="shockable">Shockable<small>VF/pVT or AED shock</small></button>
+        <button type="button" class="ct-tap pea" data-ev="rhythm" data-val="nonshockable">Non-shockable<small>PEA/asystole or AED no shock</small></button>
+        <button type="button" class="ct-tap rosc full" data-ev="rhythm" data-val="rosc">ROSC: pulse back</button>
+        <button type="button" class="ct-tap vf full" data-ev="rearrest" hidden>Re-arrest: restart CPR</button>
+      </div>
+      <div class="ct-3">
+        <button type="button" class="ct-tap" data-ev="shock">Shock given<small>Max energy</small></button>
+        <button type="button" class="ct-tap" data-ev="epi">Epi<small>1 mg IV/IO</small></button>
+        <button type="button" class="ct-tap" data-ev="access">IV/IO<small id="accS">Access in</small></button>
+        <button type="button" class="ct-tap" data-ev="amio">Amiodarone<small id="amS"></small></button>
+        <button type="button" class="ct-tap" data-ev="lido">Lidocaine<small id="liS"></small></button>
+        <button type="button" class="ct-tap" data-ev="airway">Airway<small id="aiS">SGA placed</small></button>
+      </div>
+      <button type="button" class="ct-btn ct-undo" id="undo" disabled>Undo last tap</button>
+      <form class="ct-et" id="et" novalidate><label>ETCO2<input id="etv" type="number" inputmode="numeric" min="0" max="150" placeholder="mmHg" aria-describedby="etErr"></label><button class="ct-btn">Log</button></form>
+      <p class="ct-err" id="etErr" role="alert" hidden>Enter a number from 0 to 150.</p>
+    </section>
+    <section class="ct-more" aria-label="More">
+      <ul class="ct-also" id="also"></ul>
+      <div class="ct-chips" role="group" aria-label="Sound">
+        <button type="button" data-opt="voice">Voice</button><button type="button" data-opt="chime">Chime</button><button type="button" data-opt="beat">Beat 110</button>
+      </div>
+      <div class="ct-row">
+        <button type="button" class="ct-btn" data-ref="medcontrol">DMO</button>
+        <button type="button" class="ct-btn" data-ref="arrest">Arrest protocol</button>
+        <button type="button" class="ct-btn" data-ref="postrosc">Post-ROSC care</button>
+        <button type="button" class="ct-btn" data-ref="tor">TOR criteria</button>
+      </div>
+      <details class="ct-card"><summary id="htSum">Reversible causes: H&rsquo;s and T&rsquo;s</summary><div id="hts"></div></details>
+      <div class="ct-card"><h2 class="ct-lab">Log</h2><ol class="ct-log" id="log"></ol></div>
+    </section>
+  </div>
+</section>
+
+<section id="vRec" hidden aria-labelledby="hRec">
+  <h1 class="ct-h" id="hRec" tabindex="-1">Code record</h1>
+  <p class="ct-p" id="recSub"></p>
+  <div class="ct-stats" id="stats"></div>
+  <div class="ct-row">
+    <button type="button" class="ct-btn" id="copy">Copy record</button>
+    <button type="button" class="ct-btn" id="reopen">Resume this code</button>
+    <button type="button" class="ct-btn" id="fresh">New code</button>
+  </div>
+  <p class="ct-small" id="copied" role="status"></p>
+  <div class="ct-card"><table><thead><tr><th scope="col">Clock</th><th scope="col">Code</th><th scope="col">Event</th></tr></thead><tbody id="tl"></tbody></table></div>
+  <p class="ct-small">Times are when each button was tapped, by this phone&rsquo;s clock. Check them against the monitor before charting. This record stays on this phone until the next code ends or you delete it.</p>
+  <div class="ct-row"><button type="button" class="ct-btn" id="del">Delete this record</button></div>
+</section>
+</main>
+<dialog id="dRef" aria-labelledby="refT"><div class="ct-dh"><h2 id="refT"></h2><button type="button" class="ct-btn" id="refX">Close</button></div><div class="detail-body" id="refB"></div></dialog>
+<dialog id="dEnd" aria-labelledby="endT"><h2 id="endT">End the timer?</h2><p>The clocks stop and you get the record.</p><div class="ct-row"><button type="button" class="ct-btn" id="endNo">Keep going</button><button type="button" class="ct-btn" id="endYes">End timer</button></div></dialog>
+<div class="sr-only" id="live" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="code-timer.js"></script>
+<script>
+(function(){
+  'use strict';
+  var M = window.CodeTimer, KEY = 'linn_code_v1', STALE = 2 * 3600000;
+  var $ = function(id){ return document.getElementById(id); }, all = function(q){ return [].slice.call(document.querySelectorAll(q)); };
+
+  // ── Storage ──────────────────────────────────────────────────────────
+  var S = { v: 1, voice: true, chime: true, beat: false, run: null, last: null };
+  try {
+    var d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    var okRun = function(r){ return r && typeof r.startedAt === 'number' && Array.isArray(r.events) && Array.isArray(r.said) && Array.isArray(r.hts) ? r : null; };
+    if (d && d.v === 1) S = { v: 1, voice: d.voice !== false, chime: d.chime !== false, beat: d.beat === true, run: okRun(d.run), last: okRun(d.last) };
+  } catch (e) {}
+  function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  // A code left running and forgotten ends at its last tap
+  if (S.run) {
+    var ev = S.run.events, lastT = ev.length ? ev[ev.length - 1].t : S.run.startedAt;
+    if (Date.now() - lastT > STALE) { S.last = M.end(S.run, lastT); S.run = null; save(); }
+  }
+  var PT = null;
+  try { PT = JSON.parse(localStorage.getItem('linn-pt') || 'null'); } catch (e) {}
+  var KG = PT && PT.mode === 'adult' && PT.kg > 0 && PT.kg <= 300 ? PT.kg : null;
+
+  // ── Sound and screen ─────────────────────────────────────────────────
+  var AC = null;
+  function ac(){ try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== 'running') AC.resume(); } catch (e) {} return AC; }
+  function tone(f, at, dur, vol){
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(AC.destination); o.start(at); o.stop(at + dur + 0.03);
+  }
+  function chime(){ if (!ac()) return; var t = AC.currentTime + 0.02; tone(880, t, 0.2, 0.35); tone(1175, t + 0.22, 0.3, 0.35); try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) {} }
+  function speak(t){ try { var u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; speechSynthesis.speak(u); } catch (e) {} }
+  function hush(){ try { speechSynthesis.cancel(); } catch (e) {} }
+  var beatT = null, nextBeat = 0;
+  function beat(on){
+    if (!on) { clearInterval(beatT); beatT = null; return; }
+    if (beatT || !ac()) return;
+    nextBeat = AC.currentTime + 0.1;
+    beatT = setInterval(function(){
+      if (AC.state !== 'running') return;
+      if (nextBeat < AC.currentTime) nextBeat = AC.currentTime + 0.05;
+      while (nextBeat < AC.currentTime + 0.3) { tone(1000, nextBeat, 0.035, 0.2); nextBeat += 60 / 110; }
+    }, 100);
+  }
+  var lock = null;
+  function awake(){
+    if (!S.run || lock || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+    navigator.wakeLock.request('screen').then(function(l){ lock = l; if (!S.run) asleep(); l.addEventListener('release', function(){ lock = null; }); }).catch(function(){});
+  }
+  function asleep(){ if (lock) { lock.release().catch(function(){}); lock = null; } }
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') { awake(); tick(); } });
+  document.addEventListener('pointerdown', function(){ if (S.run) { ac(); awake(); } }, { passive: true });
+
+  // ── Helpers ──────────────────────────────────────────────────────────
+  function text(el, t){ if (el.textContent !== t) el.textContent = t; }
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function cls(el, t){ ['now', 'soon', 'ok'].forEach(function(c){ el.classList.toggle(c, c === t); }); }
+  function clockTime(ms){ var x = new Date(ms); return [x.getHours(), x.getMinutes(), x.getSeconds()].map(function(n){ return (n < 10 ? '0' : '') + n; }).join(':'); }
+  function show(v, h){ ['vSetup', 'vRun', 'vRec'].forEach(function(id){ $(id).hidden = id !== v; }); window.scrollTo(0, 0); $(h).focus({ preventScroll: true }); }
+  function tile(id, k, big, small, t, word){
+    var el = $(id); cls(el, t);
+    if (k) text(el.querySelector('.k'), k);
+    el.querySelector('b').classList.toggle('w', !!word); text(el.querySelector('b'), big); text(el.querySelector('small'), small);
+  }
+  function drawOpts(){ all('[data-opt]').forEach(function(b){ b.setAttribute('aria-pressed', String(S[b.dataset.opt])); }); }
+  all('[data-opt]').forEach(function(b){ b.addEventListener('click', function(){
+    var k = b.dataset.opt; S[k] = !S[k]; save(); drawOpts(); ac();
+    if (k === 'voice') { hush(); if (S.voice) speak('Voice on.'); }
+    if (k === 'chime' && S.chime) chime();
+    tick();
+  }); });
+
+  // ── Set up ───────────────────────────────────────────────────────────
+  function setup(){ $('pedsWarn').hidden = !(PT && PT.mode === 'peds'); $('seeLast').hidden = !S.last; show('vSetup', 'hSetup'); }
+  $('start').addEventListener('click', function(){ ac(); hush(); S.run = M.newRun(Date.now()); save(); openRun(); });
+  $('seeLast').addEventListener('click', record);
+  $('fresh').addEventListener('click', setup);
+
+  // ── Running ──────────────────────────────────────────────────────────
+  var timer = null, lastNext = '', lastAlso = null, lastTap = { k: '', t: 0 };
+  function openRun(){
+    lastNext = ''; lastAlso = null; show('vRun', 'hRun'); drawHts(); drawLog(); awake();
+    clearInterval(timer); timer = setInterval(tick, 250); tick();
+  }
+  function drawHts(){
+    $('hts').innerHTML = M.HTS.map(function(h){
+      return '<label class="ct-ht"><input type="checkbox" value="' + h.id + '"' + (S.run.hts.indexOf(h.id) >= 0 ? ' checked' : '') + '><span><b>' + esc(h.name) + '</b><span>' + esc(h.tx) + '</span></span></label>';
+    }).join('');
+  }
+  $('hts').addEventListener('change', function(){
+    if (!S.run) return;
+    S.run.hts = all('#hts input:checked').map(function(i){ return i.value; }); save();
+  });
+  function drawLog(){
+    var tl = M.timeline(S.run).reverse(), n = S.run.events.length;
+    $('log').innerHTML = tl.map(function(x){ return '<li><time>' + M.fmt(x.t) + '</time><span>' + esc(x.text) + '</span></li>'; }).join('');
+    $('undo').disabled = !n; text($('undo'), n ? 'Undo: ' + tl[0].text : 'Undo last tap');
+  }
+  function add(type, val){
+    var now = Date.now(), k = type + (val == null ? '' : val);
+    // A glove that bounces shouldn't log a second dose
+    if (lastTap.k === k && now - lastTap.t < 1500) return;
+    lastTap = { k: k, t: now };
+    M.log(S.run, type, val, now); save(); drawLog(); tick();
+  }
+  all('[data-ev]').forEach(function(b){ b.addEventListener('click', function(){ if (S.run) add(b.dataset.ev, b.dataset.val); }); });
+  $('undo').addEventListener('click', function(){ if (!S.run) return; M.undo(S.run); lastTap.k = ''; hush(); save(); drawLog(); tick(); });
+  $('et').addEventListener('submit', function(e){
+    e.preventDefault(); if (!S.run) return;
+    var v = $('etv').value.trim(), ok = v !== '' && +v >= 0 && +v <= 150;
+    $('etErr').hidden = ok; if (!ok) return;
+    add('etco2', Math.round(+v)); $('etv').value = ''; $('etv').blur();
+  });
+
+  function tick(){
+    if (!S.run || $('vRun').hidden) { beat(false); return; }
+    var now = Date.now(), s = M.state(S.run, now, KG), E = s.epi, A = s.amio, L = s.lido, T = M.T;
+    text($('clock'), M.fmt(s.elapsed));
+    var n = s.next[0];
+    cls($('next'), n.tone); text($('nextT'), n.text);
+    if (n.text !== lastNext) { lastNext = n.text; text($('live'), 'Next: ' + n.text); }
+    var rest = s.next.slice(1, 6), sig = rest.map(function(x){ return x.text; }).join('|');
+    if (sig !== lastAlso) { lastAlso = sig; $('also').innerHTML = rest.map(function(x){ return '<li class="' + x.tone + '">' + esc(x.text) + '</li>'; }).join(''); }
+
+    var w = 0;
+    if (s.phase === 'first-check') tile('tC', 'CPR', M.fmt(now - s.cprFrom), 'Check when pads are on', 'now');
+    else if (s.phase === 'shock-now') tile('tC', 'Rhythm', 'Shock now', 'Called ' + M.fmt(now - s.shockCalledAt) + ' ago', 'now', 1);
+    else if (s.phase === 'rosc') tile('tC', 'ROSC', M.fmt(now - s.rosc), 'since pulse back', 'ok');
+    else if (s.cycleLeft > 0) { w = s.cycleElapsed / T.cycle * 100; tile('tC', 'Rhythm check', M.fmt(s.cycleLeft + 999), s.cycleLeft <= T.soon ? 'Pre-charge' : 'to go', s.cycleLeft <= T.soon ? 'soon' : ''); }
+    else { w = 100; tile('tC', 'Rhythm check', 'Check now', 'Over by ' + M.fmt(-s.cycleLeft), 'now', 1); }
+    $('bar').style.width = w + '%';
+
+    var ago = E.last != null ? 'Last ' + M.fmt(E.since) + ' ago' : '', doses = E.count ? E.count + (E.count === 1 ? ' dose in' : ' doses in') : 'None given';
+    switch (E.status) {
+      case 'wait-rhythm': tile('tE', '', 'Not yet', 'Rhythm first', '', 1); break;
+      case 'after-shock-2': tile('tE', '', 'After shock 2', E.shocksToGo + ' more', '', 1); break;
+      case 'first': tile('tE', '', 'Give now', 'Due for ' + M.fmt(E.dueFor), 'now', 1); break;
+      case 'wait': tile('tE', '', M.fmt(E.dueIn + 999), 'to next · ' + doses, ''); break;
+      case 'due': tile('tE', '', 'Due now', ago, 'soon', 1); break;
+      case 'overdue': tile('tE', '', 'Overdue', ago, 'now', 1); break;
+      default: tile('tE', '', 'Paused', doses, '', 1);
+    }
+    tile('tS', '', String(s.shocks), s.antiDue ? 'Antiarrhythmic due' : A.count ? 'Amiodarone ×' + A.count : L.count ? 'Lidocaine ×' + L.count : s.path === 'shockable' ? 'Antiarrhythmic after 3' : s.lastShock ? 'Last ' + M.fmt(now - s.lastShock) + ' ago' : 'None yet', s.antiDue ? 'now' : '');
+
+    var check = s.phase === 'first-check' || (s.phase === 'cpr' && s.cycleLeft <= 0);
+    var due = { shockable: check, nonshockable: check, shock: s.phase === 'shock-now', epi: /^(first|due|overdue)$/.test(E.status), amio: s.antiDue || s.amioAgain, lido: s.antiDue || s.lidoAgain };
+    all('[data-ev]').forEach(function(b){
+      b.classList.toggle('due', !!due[b.dataset.val || b.dataset.ev]);
+      if (b.dataset.ev === 'rhythm') b.hidden = s.phase === 'rosc'; else if (b.dataset.ev === 'rearrest') b.hidden = s.phase !== 'rosc';
+    });
+    text($('amS'), A.count === 0 ? '300 mg' : A.count === 1 ? '150 mg, once' : 'Both doses in');
+    text($('liS'), L.count >= 3 ? 'Check 3 mg/kg max' : KG ? M.lidoDose(L.count + 1, KG).split(' (')[0] + ' at ' + KG + ' kg' : M.lidoDose(L.count + 1));
+    text($('accS'), s.access != null ? 'In at ' + M.fmt(s.access - S.run.startedAt) : 'Access in');
+    text($('aiS'), s.airway != null ? 'In at ' + M.fmt(s.airway - S.run.startedAt) : 'SGA placed');
+
+    beat(S.beat && s.arrest);
+    if (s.cues.length) {
+      s.cues.forEach(function(c){ S.run.said.push(c.key); }); save();
+      if (S.chime) chime();
+      if (S.voice) { hush(); speak(s.cues.map(function(c){ return c.say; }).join(' ')); }
+    }
+  }
+
+  // ── Reference sheets: the protocol text the field guide shows ─────────
+  function openRef(id){
+    SECTIONS.protocols.forEach(function(sec){ sec.items.forEach(function(it){ if (it.id === id) { $('refT').textContent = it.title; $('refB').innerHTML = it.body; } }); });
+    $('dRef').showModal(); $('dRef').scrollTop = 0;
+  }
+  all('[data-ref]').forEach(function(b){ b.addEventListener('click', function(){ openRef(b.dataset.ref); }); });
+  $('refX').addEventListener('click', function(){ $('dRef').close(); });
+
+  // ── End and the record ───────────────────────────────────────────────
+  $('end').addEventListener('click', function(){ $('dEnd').showModal(); });
+  $('endNo').addEventListener('click', function(){ $('dEnd').close(); });
+  $('endYes').addEventListener('click', function(){
+    $('dEnd').close(); if (!S.run) return;
+    S.last = M.end(S.run, Date.now()); S.run = null; save();
+    clearInterval(timer); beat(false); hush(); asleep(); record();
+  });
+  function facts(r){
+    var s = M.state(r, r.endedAt), t = M.timeline(r), first = function(re){ var x = t.filter(function(e){ return re.test(e.text); })[0]; return x ? M.fmt(x.t) : 'None'; };
+    return [['Total', M.fmt(s.elapsed)], ['Shocks', s.shocks], ['First shock', first(/^Shock/)], ['Epi doses', s.epi.count], ['First epi', first(/^Epi/)], ['ROSC', first(/^ROSC/)]];
+  }
+  function causes(r){ return M.HTS.filter(function(h){ return r.hts.indexOf(h.id) >= 0; }).map(function(h){ return h.name; }).join(', '); }
+  function record(){
+    var r = S.last; if (!r) return setup();
+    text($('recSub'), new Date(r.startedAt).toLocaleDateString() + ', started ' + clockTime(r.startedAt) + (r.hts.length ? '. Causes ticked: ' + causes(r) : ''));
+    $('stats').innerHTML = facts(r).map(function(f){ return '<div><b>' + f[1] + '</b>' + f[0] + '</div>'; }).join('');
+    $('tl').innerHTML = M.timeline(r).map(function(x){ return '<tr><td>' + clockTime(x.at) + '</td><td>' + M.fmt(x.t) + '</td><td>' + esc(x.text) + '</td></tr>'; }).join('');
+    text($('copied'), ''); $('del').textContent = 'Delete this record'; show('vRec', 'hRec');
+  }
+  $('copy').addEventListener('click', function(){
+    var r = S.last; if (!r) return;
+    var out = ['Code record ' + new Date(r.startedAt).toLocaleDateString()].concat(facts(r).map(function(f){ return f[0] + ': ' + f[1]; }));
+    if (r.hts.length) out.push('Causes ticked: ' + causes(r));
+    out.push(''); M.timeline(r).forEach(function(x){ out.push(clockTime(x.at) + '  ' + M.fmt(x.t) + '  ' + x.text); });
+    var bad = function(){ text($('copied'), 'This browser wouldn’t copy. Use the list below.'); };
+    try { navigator.clipboard.writeText(out.join('\n')).then(function(){ text($('copied'), 'Copied.'); }, bad); } catch (e) { bad(); }
+  });
+  $('reopen').addEventListener('click', function(){ if (!S.last) return; S.run = S.last; S.run.endedAt = null; S.last = null; save(); openRun(); });
+  $('del').addEventListener('click', function(){
+    if (this.textContent !== 'Tap again to delete') { this.textContent = 'Tap again to delete'; return; }
+    S.last = null; save(); setup();
+  });
+
+  drawOpts();
+  if (S.run) openRun(); else setup();
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(function(){});
+</script>
+</body>
+</html>
