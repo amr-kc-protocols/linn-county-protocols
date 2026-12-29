@@ -429,3 +429,22 @@ button.dmo-card .home-pt-arr{color:var(--crimson-lt);font-size:24px}
 .fc-list summary{cursor:pointer;padding:7px 10px;font-weight:700;font-size:13.5px;color:var(--navy)}
 .fc-list ul{margin:0;padding:0 10px 4px 28px;font-size:14px;line-height:1.5;color:var(--navy)}
 .fc-list-note{padding:4px 10px 8px;font-size:12.5px;color:var(--navy-3)}
+
+/* Code Timer — the first thing on Home */
+.code-card{display:flex;align-items:center;gap:13px;margin:14px 14px 0;padding:16px 14px;border-radius:10px;background:#A32A3D;border:2px solid var(--white);text-decoration:none;color:var(--white);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.code-card:active{background:var(--crimson)}
+.code-card:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+.code-card .dmo-ic{background:rgba(255,255,255,.16)}
+.code-card .dmo-txt{flex:1}
+.code-card .dmo-sub{color:var(--white);opacity:1;font-size:13px}
+.code-card .home-pt-arr{color:var(--white);font-size:24px}
+.code-card.on{background:#7A1626;border-color:var(--warn-lt)}
+/* A running code, over every screen of the guide */
+#codeBar{position:fixed;left:0;right:0;bottom:0;z-index:2500;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px));background:var(--navy-2);border-top:2px solid var(--white);color:var(--white);text-decoration:none;font-size:15px;font-weight:600;line-height:1.25}
+#codeBar[hidden]{display:none}
+#codeBar.now{background:#8F1D30}
+#codeBar b{font-family:var(--f-mono);font-size:21px}
+#codeBarNext{flex:1;min-width:0}
+#codeBar .cb-go{flex-shrink:0;border:1px solid var(--white);border-radius:8px;padding:8px 10px;font-size:14px}
+#codeBar:focus-visible{outline:3px solid var(--ice);outline-offset:-5px}
+.code-on #content,.code-on .detail-body{padding-bottom:110px}

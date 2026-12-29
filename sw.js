@@ -2,12 +2,13 @@
 // ── Linn County EMS Protocols — Service Worker ───────────────
 // Bump CACHE_VERSION any time you deploy updated files so users
 // get fresh content on next visit.
-const CACHE_VERSION = 'linn-ems-v33';
+const CACHE_VERSION = 'linn-ems-v34';
 
 const APP_ASSETS = [
   './',
   './index.html',
   './auth-gate.js',
+  './code-timer.html', './code-timer.js',
   './quiz.html', './quiz-bank.js', './quiz-kit.js', './quiz-kit.css',
   './airway-academy.html',
   './narcotic-tracking.html',

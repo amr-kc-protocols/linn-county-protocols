@@ -300,6 +300,10 @@ function buildSearchIndex(){
     meta:'Procedure &amp; dose calculator',
     keys:'mai rsi intubation paralytic induction ketamine vecuronium rocuronium airway',
     text:'medication assisted intubation rapid sequence induction paralytic'});
+  idx.push({kind:'page',id:'timer',title:'Code Timer',
+    meta:'Adult cardiac arrest',
+    keys:'code timer cardiac arrest acls cpr megacode stopwatch',
+    text:'adult cardiac arrest timer cpr cycles epinephrine shocks rhythm check'});
   SEARCH_INDEX=idx;
   return idx;
 }
@@ -389,7 +393,7 @@ function renderSearch(q,animate){
       }else if(kind==='scope'){
         html+='<div class="scope-row"><div class="scope-skill">'+e.title+'</div>'+scopeCellsHtml(e.ref)+'</div>';
       }else if(kind==='page'){
-        html+='<div class="protocol-card '+cardCls(animate,i)+' role="button" tabindex="0" aria-label="'+esc(e.title)+'" data-goto="mai"><div class="card-row"><div class="card-title">'+e.title+'</div><span class="chevron" aria-hidden="true">›</span></div></div>';
+        html+='<div class="protocol-card '+cardCls(animate,i)+' role="button" tabindex="0" aria-label="'+esc(e.title)+'" data-goto="'+e.id+'"><div class="card-row"><div class="card-title">'+e.title+'</div><span class="chevron" aria-hidden="true">›</span></div></div>';
       }else{
         html+='<div class="protocol-card '+cardCls(animate,i)+' role="button" tabindex="0" aria-label="'+esc(e.title)+'" data-type="'+kind+'" data-id="'+e.id+'"><div class="card-row"><div class="card-title">'+e.title+'</div>'+
           '<span class="chevron" aria-hidden="true">›</span></div></div>';
@@ -501,10 +505,50 @@ function renewalCard(now){
     '<span class="rnw-arr" aria-hidden="true">&rsaquo;</span></a>';
 }
 
+// Code Timer: first on Home. Says so when a code is still running.
+function codeTimerCard(){
+  var run=codeRun();
+  return '<a class="code-card'+(run?' on':'')+'" href="code-timer.html">'+
+    '<span class="dmo-ic"><svg viewBox="0 0 24 24"><use href="#i-timer"></use></svg></span>'+
+    '<span class="dmo-txt"><span class="dmo-num">'+(run?'Code running':'Code Timer')+'</span>'+
+    '<span class="dmo-sub">'+(run?'Tap to go back to it':'Adult cardiac arrest: CPR cycles, epinephrine, shocks')+'</span></span>'+
+    '<span class="home-pt-arr" aria-hidden="true">&rsaquo;</span></a>';
+}
+
+// While a code runs, a bar sits over every screen of the guide with the code
+// clock and the next step, and one tap goes back. Sound only plays on the
+// timer page, so the bar is what keeps the crew on time in here.
+function codeRun(){
+  try{var s=JSON.parse(localStorage.getItem('linn_code_v1')||'null'),r=s&&s.run;
+    if(!r||!Array.isArray(r.events))return null;
+    var n=r.events.length,last=n?r.events[n-1].t:r.startedAt;
+    return Date.now()-last>2*3600000?null:r;
+  }catch(e){return null;}
+}
+var codeBarTimer=null;
+function codeBar(){
+  var bar=document.getElementById('codeBar'),r=codeRun();
+  if(!bar||typeof CodeTimer==='undefined')return;
+  bar.hidden=!r;
+  document.body.classList.toggle('code-on',!!r);
+  clearInterval(codeBarTimer);
+  if(!r)return;
+  var clock=document.getElementById('codeBarClock'),next=document.getElementById('codeBarNext');
+  var draw=function(){
+    var s=CodeTimer.state(r,Date.now()),n=s.next[0];
+    clock.textContent=CodeTimer.fmt(s.elapsed);
+    if(next.textContent!==n.text)next.textContent=n.text;
+    bar.classList.toggle('now',n.tone==='now');
+  };
+  draw();codeBarTimer=setInterval(draw,500);
+}
+
 function renderHome(){
   var h='<div class="home">';
   h+='<div class="home-hero"><div class="home-hero-title">Linn County EMS</div>'+
      '<div class="home-hero-sub">2026 Standing Orders<br>Dr. Ameet Deshmukh, MD</div></div>';
+
+  h+=codeTimerCard();
 
   // Medical control — front and center. Opens the algorithm rather than
   // dialing: the base hospital is the first call, the 1-833 line the backup.
@@ -751,6 +795,7 @@ document.getElementById('content').addEventListener('click',function(e){
   var tile=e.target.closest('[data-goto]');
   if(tile){
     var dest=tile.dataset.goto;
+    if(dest==='timer'){location.href='code-timer.html';return;}
     if(dest==='patient'){
       ptPanelOpen=true;
       renderPatientBar();
@@ -775,11 +820,15 @@ if(hdrDmo)hdrDmo.addEventListener('click',function(){showDetail('protocol','medc
 function wireDisclaimer(){
   var d=document.getElementById('disclaimer'),ok=document.getElementById('disclaimerOk');
   if(!d||!ok)return;
+  // Stepping back in from a running code isn't a new launch. If this visit
+  // already acknowledged the notice, don't put it between the crew and a dose.
+  try{if(codeRun()&&sessionStorage.getItem('linn_ack')){d.hidden=true;return;}}catch(e){}
   var behind=[].slice.call(document.body.children||[]).filter(function(el){return el!==d&&el.tagName!=='SCRIPT';});
   behind.forEach(function(el){el.inert=true;});
   ok.focus();
   ok.addEventListener('click',function(){
     d.hidden=true;
+    try{sessionStorage.setItem('linn_ack','1');}catch(e){}
     behind.forEach(function(el){el.inert=false;});
     var tab=document.querySelector('.nav-tab.active');if(tab)tab.focus();
   });
@@ -792,6 +841,9 @@ function wireDisclaimer(){
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
   });
 }
+// Back from the Code Timer: the page may come from memory, so redraw its card
+window.addEventListener('pageshow',function(e){if(!e.persisted)return;codeBar();if(currentTab==='home'&&!searchQuery)render();});
+codeBar();
 renderPatientBar();
 wireTabKeys();
 render(true);

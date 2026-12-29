@@ -16,6 +16,19 @@ Landing screen with a tile grid, modelled on the AMR KC field guide. It splits i
 
 The patient-weight tile sits at the top since it drives every computed dose in the app, and reflects the current patient once set. The 2026 PDF and the Quiz also live as icon buttons in the header, keeping the tab bar for app sections only.
 
+### Code Timer
+`code-timer.html` is the first card on Home: a timer for **adult** cardiac arrest, for use on a call or in practice. One tap starts it. The crew taps the rhythm, each shock and each drug, and the page runs the 2-minute CPR cycle, the epinephrine clock, the shock count and one Next line, with voice, chime and a 110 beat. Ending gives a time-stamped record to copy into the chart.
+
+- **The rules are in `code-timer.js`**, tested in `test/codetimer.test.js`. The order of care is the ACLS adult algorithm: epinephrine after shock 2 (at once if non-shockable) then every 3–5 min, amiodarone or lidocaine after shock 3. Doses come from the 2026 PDF, pages 111–113: maximum energy, amiodarone 300 mg then 150 mg once after 5 min, lidocaine 1–1.5 mg/kg then 0.5–0.75 mg/kg every 5–10 min to 3 mg/kg.
+- **One difference to know:** Linn page 112 gives epinephrine as soon as there is IV/IO access, with no shock count. The prompt follows ACLS; the button always works, and the page says so. The fix, if the medical director wants the Linn wording, is `firstDueAt` in `state()`.
+- Nothing is refused: the log is what the crew did. Undo removes the last tap, a repeat tap within 1.5 seconds is ignored, and an ended code can be resumed.
+- **The buttons never move.** The Next box and the tiles have fixed heights, so a drug button stays under the thumb; a leading step is kept under 60 characters (tested).
+- **30 s earlier** moves the last tap (or the start) back for anything logged late.
+- It keeps running if the page is left or reloaded. While it runs, a bar over every screen of the guide shows the code clock and the next step (sound plays only on the timer page), and the launch notice isn't repeated within the same visit. A code untouched for 2 hours ends at its last tap.
+- Lidocaine shows milligrams when an adult weight is set. A pediatric weight brings up a warning that the timer is adults only.
+- The DMO, arrest, post-ROSC and TOR sheets are the protocol text from `data.js`, so they can't drift from the guide. The H's and T's treatments are in `HTS`.
+- Stored on the phone only (`linn_code_v1`): times and taps, no patient details.
+
 ### Medical Control (DMO)
 A **Medical Control (DMO)** algorithm, first under Universal Guidelines (also under Ops):
 
