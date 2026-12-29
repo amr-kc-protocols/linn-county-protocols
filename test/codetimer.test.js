@@ -35,7 +35,7 @@ test('shockable: shock first, epinephrine after shock 2, antiarrhythmic after sh
   assert.equal(two.antiDue, false);
   const three = st(VF3, at(5, 5));
   assert.equal(three.antiDue, true);
-  assert.match(three.next[0].text, /Amiodarone 300 mg, or lidocaine 1–1\.5 mg\/kg\. Use one, not both/);
+  assert.match(three.next[0].text, /Amiodarone 300 mg or lidocaine 1–1\.5 mg\/kg\. Not both/);
 });
 
 test('CPR cycle: warning at 15 seconds, check at 2 minutes, restarts from the shock', () => {
@@ -77,7 +77,7 @@ test('lidocaine: repeats at 5 minutes, stops at the 3 mg/kg limit, never prompts
 
 test('ROSC stops the prompts; a re-arrest restarts them but respects a recent dose', () => {
   const e = [[at(1), 'rhythm', 'nonshockable'], [at(2), 'epi'], [at(3), 'rhythm', 'rosc']];
-  assert.deepEqual(ids(st(e, at(20))), ['rosc']);
+  assert.deepEqual(ids(st(e, at(20))), ['rosc', 'rosc-care']);
   const r = e.concat([[at(3, 30), 'rearrest'], [at(4), 'rhythm', 'nonshockable']]);
   assert.equal(st(r, at(4, 5)).epi.status, 'wait');
   assert.equal(st(r, at(5)).epi.status, 'first');
@@ -110,6 +110,36 @@ test('undo, cues once, and the timeline', () => {
   assert.deepEqual([tl[0].text, tl[2].text, tl.at(-1).text], ['Code started', 'Shock 1', 'Timer ended']);
   assert.equal(M.state(r, at(9)).elapsed, 360000);
   assert.equal(M.fmt(3661000), '1:01:01');
+});
+
+test('a late tap can be moved back, but never past the one before it', () => {
+  const r = M.newRun(at(1));
+  assert.equal(M.earlier(r, 30000), 30000);
+  assert.equal(r.startedAt, at(0, 30));
+  M.log(r, 'rhythm', 'nonshockable', at(1)); M.log(r, 'epi', null, at(1, 40));
+  M.earlier(r, 30000);
+  assert.equal(M.state(r, at(2, 10)).epi.since, 60000);
+  assert.equal(M.earlier(r, 30000), 10000);
+  assert.equal(M.earlier(r, 30000), 0);
+});
+
+test('a missed rhythm check is said again every 30 seconds, then goes quiet', () => {
+  const r = run([[at(1), 'rhythm', 'nonshockable'], [at(1, 1), 'epi']]);
+  let n = 0;
+  for (let t = 0; t < 300; t++) {
+    const c = M.state(r, at(3, t)).cues; c.forEach(x => r.said.push(x.key));
+    n += c.filter(x => /^check@/.test(x.key)).length;
+  }
+  assert.equal(n, 4);
+});
+
+test('every step that can lead fits the two-line Next box', () => {
+  const runs = [[], VF3.slice(0, 1), VF3.slice(0, 4), VF3, VF3.concat([[at(5, 30), 'lido'], [at(7), 'shock']]), VF3.concat([[at(5, 30), 'amio'], [at(7), 'shock']]),
+    [[at(1), 'rhythm', 'nonshockable']], [[at(1), 'rhythm', 'nonshockable'], [at(2), 'etco2', 8], [at(2, 1), 'epi']], [[at(1), 'rhythm', 'nonshockable'], [at(2), 'etco2', 12], [at(2, 1), 'epi'], [at(2, 2), 'etco2', 40]], [[at(1), 'rhythm', 'rosc']]];
+  for (const e of runs) for (let sec = 0; sec < 1800; sec += 5) {
+    const t = at(0, sec); if (e.length && t < e.at(-1)[0]) continue;
+    const s = st(e, t, 120); assert.ok(s.next[0].text.length <= 60, s.next[0].text);
+  }
 });
 
 test('it is saved for offline, gated, and first on Home', () => {

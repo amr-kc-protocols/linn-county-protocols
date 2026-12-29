@@ -439,3 +439,12 @@ button.dmo-card .home-pt-arr{color:var(--crimson-lt);font-size:24px}
 .code-card .dmo-sub{color:var(--white);opacity:1;font-size:13px}
 .code-card .home-pt-arr{color:var(--white);font-size:24px}
 .code-card.on{background:#7A1626;border-color:var(--warn-lt)}
+/* A running code, over every screen of the guide */
+#codeBar{position:fixed;left:0;right:0;bottom:0;z-index:2500;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px));background:var(--navy-2);border-top:2px solid var(--white);color:var(--white);text-decoration:none;font-size:15px;font-weight:600;line-height:1.25}
+#codeBar[hidden]{display:none}
+#codeBar.now{background:#8F1D30}
+#codeBar b{font-family:var(--f-mono);font-size:21px}
+#codeBarNext{flex:1;min-width:0}
+#codeBar .cb-go{flex-shrink:0;border:1px solid var(--white);border-radius:8px;padding:8px 10px;font-size:14px}
+#codeBar:focus-visible{outline:3px solid var(--ice);outline-offset:-5px}
+.code-on #content,.code-on .detail-body{padding-bottom:110px}

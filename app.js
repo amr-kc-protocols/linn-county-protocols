@@ -507,13 +507,40 @@ function renewalCard(now){
 
 // Code Timer: first on Home. Says so when a code is still running.
 function codeTimerCard(){
-  var run=null;
-  try{var s=JSON.parse(localStorage.getItem('linn_code_v1')||'null');run=s&&s.run;}catch(e){}
+  var run=codeRun();
   return '<a class="code-card'+(run?' on':'')+'" href="code-timer.html">'+
     '<span class="dmo-ic"><svg viewBox="0 0 24 24"><use href="#i-timer"></use></svg></span>'+
     '<span class="dmo-txt"><span class="dmo-num">'+(run?'Code running':'Code Timer')+'</span>'+
     '<span class="dmo-sub">'+(run?'Tap to go back to it':'Adult cardiac arrest: CPR cycles, epinephrine, shocks')+'</span></span>'+
     '<span class="home-pt-arr" aria-hidden="true">&rsaquo;</span></a>';
+}
+
+// While a code runs, a bar sits over every screen of the guide with the code
+// clock and the next step, and one tap goes back. Sound only plays on the
+// timer page, so the bar is what keeps the crew on time in here.
+function codeRun(){
+  try{var s=JSON.parse(localStorage.getItem('linn_code_v1')||'null'),r=s&&s.run;
+    if(!r||!Array.isArray(r.events))return null;
+    var n=r.events.length,last=n?r.events[n-1].t:r.startedAt;
+    return Date.now()-last>2*3600000?null:r;
+  }catch(e){return null;}
+}
+var codeBarTimer=null;
+function codeBar(){
+  var bar=document.getElementById('codeBar'),r=codeRun();
+  if(!bar||typeof CodeTimer==='undefined')return;
+  bar.hidden=!r;
+  document.body.classList.toggle('code-on',!!r);
+  clearInterval(codeBarTimer);
+  if(!r)return;
+  var clock=document.getElementById('codeBarClock'),next=document.getElementById('codeBarNext');
+  var draw=function(){
+    var s=CodeTimer.state(r,Date.now()),n=s.next[0];
+    clock.textContent=CodeTimer.fmt(s.elapsed);
+    if(next.textContent!==n.text)next.textContent=n.text;
+    bar.classList.toggle('now',n.tone==='now');
+  };
+  draw();codeBarTimer=setInterval(draw,500);
 }
 
 function renderHome(){
@@ -793,11 +820,15 @@ if(hdrDmo)hdrDmo.addEventListener('click',function(){showDetail('protocol','medc
 function wireDisclaimer(){
   var d=document.getElementById('disclaimer'),ok=document.getElementById('disclaimerOk');
   if(!d||!ok)return;
+  // Stepping back in from a running code isn't a new launch. If this visit
+  // already acknowledged the notice, don't put it between the crew and a dose.
+  try{if(codeRun()&&sessionStorage.getItem('linn_ack')){d.hidden=true;return;}}catch(e){}
   var behind=[].slice.call(document.body.children||[]).filter(function(el){return el!==d&&el.tagName!=='SCRIPT';});
   behind.forEach(function(el){el.inert=true;});
   ok.focus();
   ok.addEventListener('click',function(){
     d.hidden=true;
+    try{sessionStorage.setItem('linn_ack','1');}catch(e){}
     behind.forEach(function(el){el.inert=false;});
     var tab=document.querySelector('.nav-tab.active');if(tab)tab.focus();
   });
@@ -811,7 +842,8 @@ function wireDisclaimer(){
   });
 }
 // Back from the Code Timer: the page may come from memory, so redraw its card
-window.addEventListener('pageshow',function(e){if(e.persisted&&currentTab==='home'&&!searchQuery)render();});
+window.addEventListener('pageshow',function(e){if(!e.persisted)return;codeBar();if(currentTab==='home'&&!searchQuery)render();});
+codeBar();
 renderPatientBar();
 wireTabKeys();
 render(true);

@@ -72,6 +72,15 @@
     return e;
   }
   function undo(run) { return run.events.pop() || null; }
+  // A tap that came late: move the last event back, or the start if nothing is
+  // logged yet. Never past the event before it. Returns how far it moved.
+  function earlier(run, ms) {
+    var n = run.events.length;
+    if (!n) { run.startedAt -= ms; return ms; }
+    var e = run.events[n - 1], floor = n > 1 ? run.events[n - 2].t : run.startedAt, by = Math.min(ms, e.t - floor);
+    e.t -= by;
+    return by;
+  }
   function end(run, now) { if (!run.endedAt) run.endedAt = now; return run; }
 
   // The lidocaine dose for a dose number, in mg when the weight is known
@@ -150,31 +159,34 @@
   }
 
   // Most urgent first: [{ id, text, tone }]. tone: now | soon | info. No text
-  // holds a countdown, so a screen reader hears a step once.
+  // holds a countdown, so a screen reader hears a step once. Keep a step that
+  // can lead the list under 60 characters: the Next box is a fixed two lines, so
+  // the buttons under it never move.
   function nextSteps(s) {
-    var out = [], E = s.epi, iv = s.access == null ? ' Get IV/IO access without stopping CPR.' : '';
+    var out = [], E = s.epi, iv = s.access == null ? ' Get IV/IO.' : '';
     function add(id, tone, text) { out.push({ id: id, tone: tone, text: text }); }
     if (s.ended) return out;
     if (s.phase === 'rosc') {
-      add('rosc', 'info', 'ROSC. Keep a hand on the femoral pulse. SpO2 94\u201398%, ETCO2 35\u201345, 12-lead now.');
+      add('rosc', 'info', 'ROSC. Keep a hand on the femoral pulse.');
+      add('rosc-care', 'info', 'SpO2 94\u201398%, not 100. ETCO2 35\u201345. 12-lead now. Check glucose.');
       return out;
     }
     if (s.phase === 'first-check') add('first', 'now', 'Compressions now. Pads on, then check the rhythm.');
-    if (s.phase === 'shock-now') add('shock', 'now', 'Shock at maximum energy, then straight back to compressions. No pulse check.');
+    if (s.phase === 'shock-now') add('shock', 'now', 'Shock at max energy, then straight back to CPR.');
     if (s.phase === 'cpr' && s.cycleLeft <= 0) add('check', 'now', 'Rhythm check. Switch compressors.');
     if (s.phase === 'cpr' && s.cycleLeft > 0 && s.cycleLeft <= T.soon) add('soon', 'soon', 'Rhythm check coming. Pre-charge, next compressor ready.');
-    if (E.status === 'overdue') add('epi-over', 'now', 'Epinephrine 1 mg IV/IO: overdue.' + iv);
-    if (E.status === 'first') add('epi-first', 'now', 'Epinephrine 1 mg IV/IO now.' + iv);
-    if (s.antiDue) add('anti', 'now', 'Amiodarone 300 mg, or lidocaine ' + lidoDose(1, s.kg) + '. Use one, not both.' + iv);
-    if (E.status === 'due') add('epi-due', 'now', 'Epinephrine 1 mg IV/IO is due.' + iv);
+    if (E.status === 'overdue') add('epi-over', 'now', 'Epinephrine 1 mg is overdue.' + iv);
+    if (E.status === 'first') add('epi-first', 'now', 'Epinephrine 1 mg now.' + iv);
+    if (s.antiDue) add('anti', 'now', 'Amiodarone 300 mg or lidocaine ' + lidoDose(1, s.kg).split(' (')[0] + '. Not both.');
+    if (E.status === 'due') add('epi-due', 'now', 'Epinephrine 1 mg is due.' + iv);
     if (s.amioAgain) add('amio2', 'soon', 'Still shockable: amiodarone 150 mg may be given once.');
-    if (s.lidoAgain) add('lido2', 'soon', 'Still shockable: lidocaine ' + lidoDose(2, s.kg) + ' may be repeated. Total limit 3 mg/kg.');
+    if (s.lidoAgain) add('lido2', 'soon', 'Still shockable: lidocaine ' + lidoDose(2, s.kg).split(' (')[0] + ' may repeat.');
     if (s.lastEtco2) {
       var prev = s.etco2.length > 1 ? s.etco2[s.etco2.length - 2].v : null;
       if (s.lastEtco2.v < 10) add('etco2-low', 'soon', 'ETCO2 is under 10. Improve compressions.');
-      else if (prev != null && s.lastEtco2.v - prev >= 10) add('etco2-rise', 'info', 'ETCO2 jumped. That can mean ROSC: check a pulse at the next rhythm check.');
+      else if (prev != null && s.lastEtco2.v - prev >= 10) add('etco2-rise', 'info', 'ETCO2 jumped: possible ROSC. Pulse at the next check.');
     }
-    if (s.path) add('hts', 'info', 'Look for a reversible cause: the H\u2019s and T\u2019s below.');
+    if (s.path) add('hts', 'info', 'Look for a cause: H\u2019s and T\u2019s.');
     if (s.airway == null && s.path) add('airway', 'info', 'SGA with BVM, 10 breaths a minute. Don\u2019t stop compressions to place it.');
     if (s.elapsed >= T.tor && !s.everRosc && s.path === 'nonshockable') add('tor', 'info', '25 minutes in. Field termination needs every criterion met: 25 minutes if unwitnessed, 40 if witnessed. Open the TOR list.');
     else if (s.elapsed >= T.mech) add('mech', 'info', '20 minutes in. A mechanical CPR device may be placed.');
@@ -182,19 +194,21 @@
     return out;
   }
 
-  // What to say aloud, once each: [{ key, say }]. The key names the moment.
+  // What to say aloud. A missed rhythm check is repeated every 30 seconds and
+  // missed epinephrine every minute, up to three times each. Otherwise once: [{ key, say }]. The key names the moment.
   function cues(s, run) {
     var out = [], E = s.epi, said = run.said || [];
     function add(key, say) { if (said.indexOf(key) < 0) out.push({ key: key, say: say }); }
+    function again(late, every) { return '#' + Math.min(3, Math.floor(late / every)); }
     if (s.ended) return out;
     if (s.phase === 'rosc') add('rosc@' + s.rosc, 'Pulse back. Post arrest care.');
     if (s.phase === 'first-check') add('first@' + s.cprFrom, 'Start compressions. Pads on, then check the rhythm.');
     if (s.phase === 'shock-now') add('shock@' + s.shockCalledAt, 'Shock, then straight back on the chest.');
     if (s.phase === 'cpr' && s.cycleLeft > 0 && s.cycleLeft <= T.soon) add('soon@' + s.cycleStart, 'Rhythm check in ' + (T.soon / 1000) + ' seconds. Pre-charge. Next compressor, get ready.');
-    if (s.phase === 'cpr' && s.cycleLeft <= 0) add('check@' + s.cycleStart, 'Rhythm check. Switch compressors.');
-    if (E.status === 'first') add('epi-first@' + E.firstDueAt, 'Epinephrine now.');
+    if (s.phase === 'cpr' && s.cycleLeft <= 0) add('check@' + s.cycleStart + again(-s.cycleLeft, 30000), 'Rhythm check. Switch compressors.');
+    if (E.status === 'first') add('epi-first@' + E.firstDueAt + again(E.dueFor, 60000), 'Epinephrine now.');
     if (E.status === 'due') add('epi-due@' + E.last, 'Epinephrine is due.');
-    if (E.status === 'overdue') add('epi-over@' + E.last, 'Epinephrine is overdue.');
+    if (E.status === 'overdue') add('epi-over@' + E.last + again(E.since - T.epiMax, 60000), 'Epinephrine is overdue.');
     if (s.antiDue) add('anti@' + s.arrests, 'Amiodarone or lidocaine is due.');
     return out;
   }
@@ -224,5 +238,5 @@
     return out;
   }
 
-  return { T: T, HTS: HTS, fmt: fmt, newRun: newRun, log: log, undo: undo, end: end, lidoDose: lidoDose, state: state, timeline: timeline };
+  return { T: T, HTS: HTS, fmt: fmt, newRun: newRun, log: log, undo: undo, earlier: earlier, end: end, lidoDose: lidoDose, state: state, timeline: timeline };
 });
